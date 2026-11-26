@@ -1,0 +1,408 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CardType {
+  CREDIT
+  DEBIT
+}
+
+enum CardNetworkType {
+  VISA
+  MASTERCARD
+  RUPAY
+  AMEX
+  DINERS
+  OTHER
+}
+
+enum RegistrationMethod {
+  MANUAL
+  BIN_LOOKUP
+}
+
+enum OfferType {
+  INSTANT_DISCOUNT
+  CASHBACK
+  REWARD_POINTS
+  FIXED_DISCOUNT
+  EMI_DISCOUNT
+  MERCHANT_COUPON
+}
+
+enum OfferStatus {
+  DRAFT
+  PENDING_REVIEW
+  ACTIVE
+  EXPIRED
+  REJECTED
+  PAUSED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  NEEDS_REVIEW
+  CONFLICTED
+}
+
+enum PaymentMode {
+  ONLINE
+  POS
+  BOTH
+}
+
+enum IngestionSourceType {
+  BANK
+  MERCHANT
+  NETWORK
+  AGGREGATOR
+  USER_SUBMISSION
+  MANUAL
+}
+
+enum IngestionRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id              String   @id @default(uuid()) @db.Uuid
+  email           String   @unique
+  passwordHash    String?
+  displayName     String?
+  role            String   @default("USER")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  cards           UserCard[]
+  submissions     OfferSubmission[]
+  searches        SearchHistory[]
+  recommendations RecommendationHistory[]
+}
+
+model Bank {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  slug       String   @unique
+  websiteUrl String?
+  logoUrl    String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  products   CardProduct[]
+  binRanges  CardBinRange[]
+  offerLinks OfferBank[]
+}
+
+model CardNetwork {
+  id        String          @id @default(uuid()) @db.Uuid
+  name      CardNetworkType @unique
+  products  CardProduct[]
+  binRanges CardBinRange[]
+  offers    OfferNetwork[]
+}
+
+model CardProduct {
+  id          String   @id @default(uuid()) @db.Uuid
+  bankId      String   @db.Uuid
+  networkId   String?  @db.Uuid
+  name        String
+  slug        String
+  cardType    CardType
+  variantCode String?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  bank        Bank         @relation(fields: [bankId], references: [id])
+  network     CardNetwork? @relation(fields: [networkId], references: [id])
+  userCards   UserCard[]
+  binRanges   CardBinRange[]
+  offerLinks  OfferCardProduct[]
+  rewardRules RewardRule[]
+  @@unique([bankId, slug])
+  @@index([bankId, cardType])
+}
+
+model CardBinRange {
+  id            String   @id @default(uuid()) @db.Uuid
+  prefix        String
+  prefixLength  Int
+  bankId        String?  @db.Uuid
+  networkId     String?  @db.Uuid
+  cardProductId String?  @db.Uuid
+  confidence    Decimal  @default(0.5) @db.Decimal(4, 3)
+  source        String?
+  verifiedAt    DateTime?
+  bank          Bank?        @relation(fields: [bankId], references: [id])
+  network       CardNetwork? @relation(fields: [networkId], references: [id])
+  cardProduct   CardProduct? @relation(fields: [cardProductId], references: [id])
+  @@index([prefix, prefixLength])
+}
+
+model UserCard {
+  id                 String             @id @default(uuid()) @db.Uuid
+  userId             String             @db.Uuid
+  cardProductId      String             @db.Uuid
+  nickname           String?
+  lastFour           String?
+  binPrefix          String?
+  registrationMethod RegistrationMethod @default(MANUAL)
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  user               User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardProduct        CardProduct @relation(fields: [cardProductId], references: [id])
+  @@index([userId, isActive])
+}
+
+model Merchant {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String   @unique
+  websiteUrl   String?
+  logoUrl      String?
+  merchantType String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  offers       OfferMerchant[]
+  products     Product[]
+}
+
+model Category {
+  id       String   @id @default(uuid()) @db.Uuid
+  name     String
+  slug     String   @unique
+  parentId String?  @db.Uuid
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+  offers   OfferCategory[]
+}
+
+model Product {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchantId        String?  @db.Uuid
+  categoryId        String?  @db.Uuid
+  name              String
+  brand             String?
+  modelNumber       String?
+  externalProductId String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  merchant          Merchant? @relation(fields: [merchantId], references: [id])
+  category          Category? @relation(fields: [categoryId], references: [id])
+  @@index([name])
+  @@index([brand])
+}
+
+model Offer {
+  id                 String             @id @default(uuid()) @db.Uuid
+  title              String
+  description        String?
+  offerType          OfferType
+  status             OfferStatus        @default(DRAFT)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  discountValue      Decimal? @db.Decimal(14, 4)
+  minimumTransaction Decimal? @db.Decimal(14, 2)
+  maximumDiscount    Decimal? @db.Decimal(14, 2)
+  currency           String             @default("INR")
+  paymentMode        PaymentMode        @default(BOTH)
+  emiRequired        Boolean            @default(false)
+  startAt            DateTime?
+  endAt              DateTime?
+  usageLimit         Int?
+  termsUrl           String?
+  stackingRules      Json?
+  conditions         Json?
+  lastVerifiedAt     DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  bankLinks          OfferBank[]
+  cardLinks          OfferCardProduct[]
+  networkLinks       OfferNetwork[]
+  merchantLinks      OfferMerchant[]
+  categoryLinks      OfferCategory[]
+  sourceLinks        OfferSource[]
+  submissions        OfferSubmission[]
+  @@index([status, verificationStatus, endAt])
+  @@index([offerType])
+  @@index([startAt, endAt])
+}
+
+model OfferBank {
+  offerId String @db.Uuid
+  bankId  String @db.Uuid
+  offer   Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  bank    Bank  @relation(fields: [bankId], references: [id])
+  @@id([offerId, bankId])
+}
+
+model OfferCardProduct {
+  offerId       String @db.Uuid
+  cardProductId String @db.Uuid
+  offer         Offer       @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  cardProduct   CardProduct @relation(fields: [cardProductId], references: [id])
+  @@id([offerId, cardProductId])
+}
+
+model OfferNetwork {
+  offerId   String @db.Uuid
+  networkId String @db.Uuid
+  offer     Offer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  network   CardNetwork  @relation(fields: [networkId], references: [id])
+  @@id([offerId, networkId])
+}
+
+model OfferMerchant {
+  offerId    String @db.Uuid
+  merchantId String @db.Uuid
+  offer      Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  merchant   Merchant @relation(fields: [merchantId], references: [id])
+  @@id([offerId, merchantId])
+}
+
+model OfferCategory {
+  offerId    String @db.Uuid
+  categoryId String @db.Uuid
+  offer      Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id])
+  @@id([offerId, categoryId])
+}
+
+model IngestionSource {
+  id             String              @id @default(uuid()) @db.Uuid
+  name           String
+  sourceType     IngestionSourceType
+  baseUrl        String?
+  adapterKey     String              @unique
+  isActive       Boolean             @default(true)
+  refreshMinutes Int                 @default(360)
+  config         Json?
+  createdAt      DateTime            @default(now())
+  runs           IngestionRun[]
+  offerLinks     OfferSource[]
+}
+
+model IngestionRun {
+  id           String             @id @default(uuid()) @db.Uuid
+  sourceId     String             @db.Uuid
+  status       IngestionRunStatus @default(QUEUED)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  totalFetched Int                @default(0)
+  totalParsed  Int                @default(0)
+  totalFailed  Int                @default(0)
+  errorMessage String?
+  createdAt    DateTime           @default(now())
+  source       IngestionSource @relation(fields: [sourceId], references: [id])
+  rawOffers    RawOffer[]
+  @@index([sourceId, createdAt])
+}
+
+model RawOffer {
+  id             String   @id @default(uuid()) @db.Uuid
+  ingestionRunId String   @db.Uuid
+  externalId     String?
+  sourceUrl      String?
+  title          String?
+  rawContent     Json
+  contentHash    String
+  processedAt    DateTime?
+  createdAt      DateTime @default(now())
+  ingestionRun   IngestionRun @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  @@unique([ingestionRunId, contentHash])
+  @@index([contentHash])
+}
+
+model OfferSource {
+  id              String   @id @default(uuid()) @db.Uuid
+  offerId         String   @db.Uuid
+  sourceId        String   @db.Uuid
+  sourceUrl       String?
+  sourceReference String?
+  lastFetchedAt   DateTime?
+  evidenceHash    String?
+  isPrimary       Boolean  @default(false)
+  offer           Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  source          IngestionSource @relation(fields: [sourceId], references: [id])
+  @@unique([offerId, sourceId, sourceReference])
+}
+
+model RewardProgram {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  rules       RewardRule[]
+}
+
+model RewardRule {
+  id            String   @id @default(uuid()) @db.Uuid
+  programId     String   @db.Uuid
+  cardProductId String   @db.Uuid
+  pointsPerUnit Decimal  @db.Decimal(12, 4)
+  spendUnit     Decimal  @db.Decimal(12, 2) @default(100)
+  pointValue    Decimal  @db.Decimal(12, 4)
+  minimumSpend  Decimal? @db.Decimal(12, 2)
+  maximumPoints Int?
+  monthlyCap    Decimal? @db.Decimal(14, 2)
+  categoryId    String?  @db.Uuid
+  validFrom     DateTime?
+  validUntil    DateTime?
+  conditions    Json?
+  program       RewardProgram @relation(fields: [programId], references: [id])
+  cardProduct   CardProduct @relation(fields: [cardProductId], references: [id])
+  @@index([cardProductId, validFrom, validUntil])
+}
+
+model OfferSubmission {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  offerId     String?          @db.Uuid
+  sourceUrl   String?
+  description String?
+  imageUrl    String?
+  status      SubmissionStatus @default(PENDING)
+  reviewedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  user        User   @relation(fields: [userId], references: [id])
+  offer       Offer? @relation(fields: [offerId], references: [id])
+  @@index([status, createdAt])
+}
+
+model SearchHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  query     String
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model RecommendationHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  merchantId     String?  @db.Uuid
+  productId      String?  @db.Uuid
+  purchaseAmount Decimal  @db.Decimal(14, 2)
+  currency       String   @default("INR")
+  resultSnapshot Json
+  createdAt      DateTime @default(now())
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}

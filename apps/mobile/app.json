@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "CardWise",
+    "slug": "cardwise",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "in.cardwise.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff"
+      }
+    }
+  }
+}

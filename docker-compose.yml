@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cardwise-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cardwise
+      POSTGRES_USER: cardwise
+      POSTGRES_PASSWORD: cardwise_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - cardwise_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cardwise -d cardwise"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: cardwise-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - cardwise_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  cardwise_postgres:
+  cardwise_redis:
